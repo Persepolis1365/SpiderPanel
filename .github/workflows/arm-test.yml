@@ -13,7 +13,7 @@ jobs:
           sudo apt-get install -y build-essential libssl-dev zlib1g-dev
           git clone --depth 1 https://github.com/TelegramMessenger/MTProxy.git /tmp/MTProxy
           cd /tmp/MTProxy
-          sed -i 's/-mpclmul -mcrc32 -march=core2 -mssse3 -msse3//' Makefile
+          sed -i 's/-mpclmul//g; s/-mcrc32//g; s/-march=core2//g; s/-mfpmath=sse//g; s/-mssse3//g; s/-msse3//g' Makefile
           sed -i 's/^CFLAGS =/CFLAGS = -fcommon/' Makefile
           printf '%s\n' '#include "common/cpuid.h"' '#include <string.h>' 'struct cpuid_t my_cpuid;' 'void init_cpuid (void) { memset (&my_cpuid, 0, sizeof (my_cpuid)); }' > common/cpuid.c
           make -j"$(nproc)" || make
