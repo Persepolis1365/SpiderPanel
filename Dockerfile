@@ -39,6 +39,9 @@ RUN set -eux; \
       arm64) \
         git clone --depth 1 \
           https://github.com/TelegramMessenger/MTProxy.git /tmp/MTProxy; \
+        sed -i 's/-mpclmul -mcrc32 -march=core2 -mssse3 -msse3//' /tmp/MTProxy/Makefile; \
+        sed -i 's/^CFLAGS =/CFLAGS = -fcommon/' /tmp/MTProxy/Makefile; \
+        printf '%s\n' '#include "common/cpuid.h"' '#include <string.h>' 'struct cpuid_t my_cpuid;' 'void init_cpuid (void) { memset (&my_cpuid, 0, sizeof (my_cpuid)); }' > /tmp/MTProxy/common/cpuid.c; \
         if make -C /tmp/MTProxy; then \
           install -m 0755 \
             /tmp/MTProxy/objs/bin/mtproto-proxy \
