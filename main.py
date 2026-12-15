@@ -654,6 +654,14 @@ INBOUNDS: dict = {}  # inbound_id → {name, protocol, port, network, security, 
 # separate from the native MTProxy `telegram_secret` and persisted with state.
 WEB_PROXY_SECRETS: dict = {}
 WEB_PROXY_SECRETS_LOCK = asyncio.Lock()
+# Sponsor (ad) tag for the Web Proxy: when SPIDER_WEBPROXY_SPONSOR_TAG is set,
+# a local official mtproto-proxy engine (127.0.0.1:2398, -P <tag>) serves the
+# Web Proxy streams raw-forwarded by twp.py, so Telegram shows the sponsor
+# channel. Unset/invalid tag or a dead engine = direct-to-DC fallback in twp.
+WEBPROXY_SPONSOR_TAG = os.environ.get("SPIDER_WEBPROXY_SPONSOR_TAG", "").strip().lower()
+WEBPROXY_SPONSOR_PORT = 2398
+_webproxy_sponsor_server = None
+_webproxy_sponsor_secrets: set = set()
 INBOUNDS_LOCK = asyncio.Lock()
 
 # ── Groups ─────────────────────────────────────────────────────────────────
@@ -1638,6 +1646,62 @@ async def ensure_web_proxy_inbound() -> str:
     return canonical
 
 
+async def _sync_webproxy_sponsor_engine() -> None:
+    """Keep the local sponsor engine in sync with Web Proxy secrets.
+
+    Runs the official mtproto-proxy on 127.0.0.1:2398 with -P <tag> and every
+    Web Proxy secret; twp.py raw-forwards streams to it. Any failure leaves
+    the engine down and twp falls back to direct-to-DC, so this never breaks
+    the Web Proxy itself.
+    """
+    global _webproxy_sponsor_server, _webproxy_sponsor_secrets
+    if not re.fullmatch(r"[0-9a-f]{32}", WEBPROXY_SPONSOR_TAG or ""):
+        return
+    secrets_map: dict = {}
+    for mapping in list(WEB_PROXY_SECRETS.values()):
+        for user_id, secret in dict(mapping or {}).items():
+            secret = str(secret or "").strip().lower()
+            if re.fullmatch(r"[0-9a-f]{32}", secret):
+                secrets_map[secret] = {"user_id": str(user_id)}
+    for user in list(USERS.values()):
+        if isinstance(user, dict):
+            secret = str(user.get("webproxy_secret") or "").strip().lower()
+            if re.fullmatch(r"[0-9a-f]{32}", secret):
+                secrets_map.setdefault(secret, {"user_id": str(user.get("id") or "")})
+    server = _webproxy_sponsor_server
+    if server is not None and server._running and set(secrets_map) == _webproxy_sponsor_secrets:
+        return
+    if server is not None:
+        try:
+            await server.stop()
+        except Exception:
+            logger.exception("Failed to stop Web Proxy sponsor engine")
+        _webproxy_sponsor_server = None
+        _webproxy_sponsor_secrets = set()
+    if not secrets_map:
+        return
+    server = MTProtoProxyServer(
+        inbound_id="webproxy-sponsor",
+        port=WEBPROXY_SPONSOR_PORT,
+        sponsor_tag=WEBPROXY_SPONSOR_TAG,
+    )
+    server.update_secrets(secrets_map)
+    try:
+        await server.start()
+    except Exception:
+        logger.exception("Web Proxy sponsor engine failed to start; direct fallback")
+        return
+    if not server._running:
+        logger.warning("Web Proxy sponsor engine not running; direct fallback")
+        return
+    _webproxy_sponsor_server = server
+    _webproxy_sponsor_secrets = set(secrets_map)
+    logger.info(
+        "Web Proxy sponsor engine on 127.0.0.1:%s with %s secret(s)",
+        WEBPROXY_SPONSOR_PORT, len(secrets_map),
+    )
+
+
 async def _twp_session_sweeper():
     """Expire idle sessions and evict users who are no longer authorised.
 
@@ -1648,6 +1712,7 @@ async def _twp_session_sweeper():
         await asyncio.sleep(15)
         try:
             await TWP_SESSIONS.purge_expired()
+            await _sync_webproxy_sponsor_engine()
             for uid in list(TWP_SESSIONS.users()):
                 if not web_proxy_user_authorized(uid):
                     dropped = await TWP_SESSIONS.drop_user(uid, "unauthorized")
@@ -1680,6 +1745,7 @@ async def startup():
     # place on an existing one. Must run AFTER load_state() and BEFORE the
     # inbound block below (it takes INBOUNDS_LOCK itself).
     await ensure_web_proxy_inbound()
+    asyncio.create_task(_sync_webproxy_sponsor_engine(), name="spider-webproxy-sponsor")
     asyncio.create_task(_twp_session_sweeper(), name="spider-twp-sessions")
     # Built-in TM inbound: created once on a fresh install, adopted in place
     # afterwards. It is a real inbound that takes part in config generation, so
@@ -3988,7 +4054,7 @@ class MTProtoProxyServer:
     on RAILWAY_TCP_APPLICATION_PORT while Uvicorn continues using PORT.
     """
 
-    def __init__(self, inbound_id: str, port: int, sni: str = "", destination: str = "", server_name: str = ""):
+    def __init__(self, inbound_id: str, port: int, sni: str = "", destination: str = "", server_name: str = "", sponsor_tag: str = ""):
         self.inbound_id = inbound_id
         _railway = _railway_tcp_info()
         self.railway_domain = str(_railway.get("domain") or "")
@@ -4004,6 +4070,7 @@ class MTProtoProxyServer:
                 inbound_id, railway_app_port, self.port,
             )
         self.sni = self.destination = self.server_name = ""
+        self.sponsor_tag = (sponsor_tag or "").strip().lower()
         self._secrets_map: Dict[str, dict] = {}
         self._process: Optional[asyncio.subprocess.Process] = None
         self._running = False
@@ -4076,6 +4143,8 @@ class MTProtoProxyServer:
         if internal_ip and public_ip:
             cmd += ["--nat-info", f"{internal_ip}:{public_ip}"]
         cmd += secret_args
+        if self.sponsor_tag:
+            cmd += ["-P", self.sponsor_tag]
 
         _railway = _railway_tcp_info()
         domain = str(_railway.get("domain") or "")
