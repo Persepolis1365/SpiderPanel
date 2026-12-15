@@ -66,6 +66,18 @@ MAX_STREAMS = 64
 HANDSHAKE_TIMEOUT = 15.0
 CONNECT_TIMEOUT = 10.0
 WRITE_TIMEOUT = 30.0
+# Sponsor (ad) tag: when SPIDER_WEBPROXY_SPONSOR_TAG is set, main.py runs
+# the official mtproto-proxy engine locally with -P <tag> and streams are
+# forwarded raw to it so Telegram shows the sponsor channel. If the engine
+# is unreachable, streams fall back to the direct-to-DC path.
+SPONSOR_TAG_ENV = "SPIDER_WEBPROXY_SPONSOR_TAG"
+SPONSOR_ENGINE_HOST = "127.0.0.1"
+SPONSOR_ENGINE_PORT = 2398
+SPONSOR_ENGINE_TIMEOUT = 3.0
+
+
+def _sponsor_engine_enabled() -> bool:
+    return bool(os.environ.get(SPONSOR_TAG_ENV, "").strip())
 
 # Bounds mirror the reference relay so a single session cannot pin memory.
 LIMIT_INGRESS_BYTES = 8 * 1024 * 1024
@@ -541,6 +553,7 @@ class RelaySession:
             "id": stream_id,
             "handshake": b"",
             "handshake_bytes": 0,
+            "raw": False,
             "writer": None,
             "reader": None,
             "reader_task": None,
@@ -618,10 +631,29 @@ class RelaySession:
             # Re-derive from the pristine 64 bytes: the accumulated buffer IS
             # the hello, so decrypt it exactly once.
             dc_tag, dc_id, client_decrypt, client_encrypt = accept_client_handshake(stream["handshake"], self.secret)
-            wire, tg_encrypt, tg_decrypt = create_telegram_handshake(dc_tag, dc_id)
+            reader = writer = None
+            wire = None
+            tg_encrypt = tg_decrypt = None
+            if _sponsor_engine_enabled():
+                try:
+                    reader, writer = await asyncio.wait_for(
+                        asyncio.open_connection(SPONSOR_ENGINE_HOST, SPONSOR_ENGINE_PORT),
+                        timeout=SPONSOR_ENGINE_TIMEOUT,
+                    )
+                    writer.write(stream["handshake"])
+                    await asyncio.wait_for(writer.drain(), timeout=WRITE_TIMEOUT)
+                    stream["raw"] = True
+                except Exception as exc:  # noqa: BLE001 - direct fallback below
+                    logger.warning("TWP sponsor engine unavailable, direct fallback: %s", exc)
+                    if writer is not None:
+                        writer.close()
+                    reader = writer = None
+                    stream["raw"] = False
+            if writer is None:
+                wire, tg_encrypt, tg_decrypt = create_telegram_handshake(dc_tag, dc_id)
+                reader, writer = await asyncio.wait_for(
+                    self._dc_connect(TELEGRAM_DCS[abs(dc_id)], 443), timeout=CONNECT_TIMEOUT)
 
-            reader, writer = await asyncio.wait_for(
-                self._dc_connect(TELEGRAM_DCS[abs(dc_id)], 443), timeout=CONNECT_TIMEOUT)
             stream["reader"] = reader
             stream["writer"] = writer
             stream["client_decrypt"] = client_decrypt
@@ -632,7 +664,8 @@ class RelaySession:
             stream["handshake"] = b""
             stream["handshake_bytes"] = 0
 
-            writer.write(wire)
+            if wire is not None:
+                writer.write(wire)
             await asyncio.wait_for(writer.drain(), timeout=WRITE_TIMEOUT)
 
             stream["reader_task"] = asyncio.get_event_loop().create_task(self._read_stream(stream))
@@ -645,8 +678,11 @@ class RelaySession:
 
         for offset in range(0, len(payload), DATA_CHUNK):
             chunk = payload[offset:offset + DATA_CHUNK]
-            plain = stream["client_decrypt"].crypt(chunk)
-            encrypted = stream["tg_encrypt"].crypt(plain)
+            if stream.get("raw"):
+                encrypted = chunk
+            else:
+                plain = stream["client_decrypt"].crypt(chunk)
+                encrypted = stream["tg_encrypt"].crypt(plain)
             stream["writer"].write(encrypted)
             await asyncio.wait_for(stream["writer"].drain(), timeout=WRITE_TIMEOUT)
             self.uplink_total += len(chunk)
@@ -679,8 +715,11 @@ class RelaySession:
                 self.downlink_bytes += cost
                 self.downlink_items += 1
 
-                plain = stream["tg_decrypt"].crypt(data)
-                encrypted = stream["client_encrypt"].crypt(plain)
+                if stream.get("raw"):
+                    encrypted = data
+                else:
+                    plain = stream["tg_decrypt"].crypt(data)
+                    encrypted = stream["client_encrypt"].crypt(plain)
                 await self._emit(FRAME_DATA, stream_id, encrypted)
                 stream["sent"].append(size)
                 self.downlink_total += size
