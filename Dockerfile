@@ -37,8 +37,16 @@ RUN set -eux; \
         rm -rf /tmp/MTProxy \
         ;; \
       arm64) \
-        echo "ARM64 detected: upstream MTProxy build skipped."; \
-        echo "The panel will build, but MTProxy is not available."; \
+        git clone --depth 1 \
+          https://github.com/TelegramMessenger/MTProxy.git /tmp/MTProxy; \
+        if make -C /tmp/MTProxy; then \
+          install -m 0755 \
+            /tmp/MTProxy/objs/bin/mtproto-proxy \
+            /usr/local/bin/mtproto-proxy; \
+        else \
+          echo "WARNING: MTProxy build failed on ARM64; sponsor engine disabled, direct fallback."; \
+        fi; \
+        rm -rf /tmp/MTProxy \
         ;; \
       *) \
         echo "Unsupported architecture: $arch"; \
