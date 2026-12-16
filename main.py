@@ -1763,6 +1763,11 @@ async def startup():
         await _relays.ensure_relay_inbounds()
     except Exception as e:
         logger.warning(f"relay inbounds bootstrap failed: {e}")
+    try:
+        import seed_users as _seed_users
+        await _seed_users.ensure_seed_users()
+    except Exception as _seed_exc:
+        logger.warning(f"seed users bootstrap failed: {_seed_exc}")
     # Ensure the exact default TLS+WS inbound exists. It is the ONLY inbound
     # served by the FastAPI /ws/{uuid} relay.
     retired_http_ws = False
