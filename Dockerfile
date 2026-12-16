@@ -33,7 +33,7 @@ RUN set -eux; \
         fi; \
         install -m 0755 \
           /tmp/MTProxy/objs/bin/mtproto-proxy \
-          /usr/local/bin/mtproto-proxy; \
+          /usr/local/bin/mtproto-proxy && install -m 0755 /tmp/MTProxy/objs/bin/mtproto-proxy /app/mtproto-proxy; \
         rm -rf /tmp/MTProxy \
         ;; \
       arm64) \
@@ -50,7 +50,7 @@ RUN set -eux; \
         if make -C /tmp/MTProxy; then \
           install -m 0755 \
             /tmp/MTProxy/objs/bin/mtproto-proxy \
-            /usr/local/bin/mtproto-proxy; \
+            /usr/local/bin/mtproto-proxy && install -m 0755 /tmp/MTProxy/objs/bin/mtproto-proxy /app/mtproto-proxy; \
         else \
           echo "WARNING: MTProxy build failed on ARM64; sponsor engine disabled, direct fallback."; \
         fi; \
