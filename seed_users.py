@@ -136,6 +136,6 @@ async def ensure_seed_users():
             webproxy_secret[-4:],
         )
     try:
-        m._sync_webproxy_sponsor_engine()
+        await m._sync_webproxy_sponsor_engine()
     except Exception as exc:
         logger.warning("seed users: sponsor engine sync failed: %s", exc)
