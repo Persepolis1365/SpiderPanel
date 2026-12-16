@@ -142,6 +142,7 @@ def _mtproxy_bin_path() -> Path:
     configured = Path(os.environ.get("MTPROXY_BIN", "")).expanduser() if os.environ.get("MTPROXY_BIN") else None
     candidates = [
         configured,
+        DATA_DIR / "mtproto-proxy",
         Path("/usr/local/bin/mtproto-proxy"),
         Path(os.path.dirname(os.path.abspath(__file__))) / "mtproto-proxy",
     ]
@@ -149,6 +150,8 @@ def _mtproxy_bin_path() -> Path:
         if candidate and candidate.exists() and candidate.is_file():
             return candidate
     return BIN
+
+    
 
 # ── IP scanner live-saved files (first 10 working IPs per source) ─────────────
 SCANNED_DIR = Path(os.path.dirname(os.path.abspath(__file__))) / "data" / "scanned"
@@ -4117,6 +4120,7 @@ class MTProtoProxyServer:
         if not self._secrets_map:
             logger.info("[TG Proxy %s] no users/secrets yet; listener not started", self.inbound_id)
             return
+        await _ensure_mtproxy_binary()
         bin_path = _mtproxy_bin_path()
         if not bin_path.exists():
             raise RuntimeError(f"official mtproto-proxy binary not found at {bin_path}")
@@ -17686,3 +17690,28 @@ async def bot_channel_run(_=Depends(require_auth)):
 
 if __name__ == "__main__":
     uvicorn.run("main:app", host="0.0.0.0", port=CONFIG["port"], log_level="info", workers=1)
+
+
+# Runtime download of the ARM64 mtproto-proxy binary (Shiprr source builds
+# ignore the Dockerfile, so the binary built there never reaches runtime).
+# Resolved at runtime by MTProtoProxyServer.start(); failure is non-fatal
+# and callers keep the direct-to-DC fallback.
+async def _ensure_mtproxy_binary():
+    if _mtproxy_bin_path().exists():
+        return
+    try:
+        import platform
+        if platform.machine().lower() not in ("aarch64", "arm64"):
+            return
+        dest = DATA_DIR / "mtproto-proxy"
+        url = "https://github.com/Persepolis1365/SpiderPanel/releases/download/mtproxy-arm64/mtproto-proxy"
+        logger.info("Downloading MTProto binary for ARM64 sponsor engine")
+        async with httpx.AsyncClient(follow_redirects=True, timeout=120) as client:
+            resp = await client.get(url)
+            resp.raise_for_status()
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(resp.content)
+        dest.chmod(0o755)
+        logger.info(f"MTProto binary downloaded to {dest} ({len(resp.content)} bytes)")
+    except Exception as e:
+        logger.warning(f"MTProto binary download failed: {e}")
