@@ -1,0 +1,23 @@
+name: build-mtproxy
+on:
+  push:
+    paths:
+      - build-mtproxy.sh
+      - .github/workflows/build-mtproxy.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential git libssl-dev zlib1g-dev
+      - name: Build mtproto-proxy
+        run: sh build-mtproxy.sh
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload mtproxy-arm64 ./mtproto-proxy --clobber || gh release create mtproxy-arm64 ./mtproto-proxy --title "mtproto-proxy ARM64" --notes "ARM64 mtproto-proxy binary for SpiderPanel sponsor engine"
