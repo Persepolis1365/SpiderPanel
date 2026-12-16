@@ -17697,8 +17697,7 @@ if __name__ == "__main__":
 # Resolved at runtime by MTProtoProxyServer.start(); failure is non-fatal
 # and callers keep the direct-to-DC fallback.
 async def _ensure_mtproxy_binary():
-    if _mtproxy_bin_path().exists():
-        return
+    # Always refresh so a republished asset replaces a stale binary.
     try:
         import platform
         asset = {"aarch64": "mtproto-proxy", "arm64": "mtproto-proxy", "x86_64": "mtproto-proxy-x86_64", "amd64": "mtproto-proxy-x86_64"}.get(platform.machine().lower())
