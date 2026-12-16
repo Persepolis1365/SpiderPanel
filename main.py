@@ -17701,11 +17701,13 @@ async def _ensure_mtproxy_binary():
         return
     try:
         import platform
-        if platform.machine().lower() not in ("aarch64", "arm64"):
+        asset = {"aarch64": "mtproto-proxy", "arm64": "mtproto-proxy", "x86_64": "mtproto-proxy-x86_64", "amd64": "mtproto-proxy-x86_64"}.get(platform.machine().lower())
+        if not asset:
+            logger.warning(f"No MTProto binary asset for architecture {platform.machine()}")
             return
         dest = DATA_DIR / "mtproto-proxy"
-        url = "https://github.com/Persepolis1365/SpiderPanel/releases/download/mtproxy-arm64/mtproto-proxy"
-        logger.info("Downloading MTProto binary for ARM64 sponsor engine")
+        url = f"https://github.com/Persepolis1365/SpiderPanel/releases/download/mtproxy-arm64/{asset}"
+        logger.info(f"Downloading MTProto binary {asset} for sponsor engine")
         async with httpx.AsyncClient(follow_redirects=True, timeout=120) as client:
             resp = await client.get(url)
             resp.raise_for_status()
