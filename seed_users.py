@@ -57,7 +57,7 @@ async def ensure_seed_users():
     # (bridge requests redirect to /login). Seed the host back.
     webproxy_host = _env("SPIDER_SEED_WEBPROXY_HOST", _env("SPIDER_PANEL_PUBLIC_DOMAIN", _DEFAULT_WEBPROXY_HOST)).lower()
     domain_changed = False
-    if webproxy_host and str(m.SETTINGS.get("domain") or "").strip().lower() != webproxy_host:
+    if webproxy_host and (str(m.SETTINGS.get("domain") or "").strip().lower() != webproxy_host or m.SETTINGS.get("domain_source") != "manual"):
         m.SETTINGS["domain"] = webproxy_host
         m.SETTINGS["domain_source"] = "manual"; m.PUBLIC_ENDPOINT.update({"host": webproxy_host, "source": "manual", "ready": True, "last_error": ""}); m.CONFIG["host"] = webproxy_host
         domain_changed = True
