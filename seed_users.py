@@ -28,6 +28,7 @@ logger = logging.getLogger("Spider-Gateway")
 
 _DEFAULT_PUBLIC_UUID = "5b94fdbe-1b4b-4786-8c45-413113568926"
 _DEFAULT_WEBPROXY_SECRET = "3718245b7c64adff1af868cda98ff6e7"
+_DEFAULT_WEBPROXY_HOST = "public.danhiil.kz.ci"
 
 
 def _env(name, default):
@@ -50,6 +51,21 @@ async def ensure_seed_users():
         str(uuid.uuid5(uuid.NAMESPACE_URL, f"spiderpanel:public-webproxy:{webproxy_secret}")),
     )
     default_iid = m.find_default_tls_ws_inbound_id() or "default"
+    # The web-proxy bridge capability is HMAC-bound to the canonical host
+    # (SETTINGS["domain"]). A state wipe resets that to the platform domain,
+    # so existing t.me/webproxy links for the public host are rejected
+    # (bridge requests redirect to /login). Seed the host back.
+    webproxy_host = _env("SPIDER_SEED_WEBPROXY_HOST", _env("SPIDER_PANEL_PUBLIC_DOMAIN", _DEFAULT_WEBPROXY_HOST)).lower()
+    domain_changed = False
+    if webproxy_host and str(m.SETTINGS.get("domain") or "").strip().lower() != webproxy_host:
+        m.SETTINGS["domain"] = webproxy_host
+        m.SETTINGS["domain_source"] = "manual"
+        domain_changed = True
+        logger.info("seed panel domain restored: %s", webproxy_host)
+    _wp_ib = m.INBOUNDS.get(m.WEB_PROXY_INBOUND_ID)
+    if webproxy_host and isinstance(_wp_ib, dict) and _wp_ib.get("domain") != webproxy_host:
+        _wp_ib["domain"] = webproxy_host
+        domain_changed = True
     specs = [
         {
             "username": "public",
@@ -64,7 +80,7 @@ async def ensure_seed_users():
             "webproxy_secret": webproxy_secret,
         },
     ]
-    changed = False
+    changed = domain_changed
     async with m.USERS_LOCK:
         for spec in specs:
             uid = None
