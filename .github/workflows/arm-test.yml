@@ -15,7 +15,7 @@ jobs:
           cd /tmp/MTProxy
           sed -i 's/-mpclmul//g; s/-mcrc32//g; s/-march=core2//g; s/-mfpmath=sse//g; s/-mssse3//g; s/-msse3//g' Makefile
           sed -i 's/^CFLAGS =/CFLAGS = -fcommon/' Makefile
-          printf '%s\n' '#include "common/cpuid.h"' '#include <string.h>' 'struct cpuid_t my_cpuid;' 'void init_cpuid (void) { memset (&my_cpuid, 0, sizeof (my_cpuid)); }' > common/cpuid.c
+          printf '%s\n' '#include "common/cpuid.h"' '#include <string.h>' 'static kdb_cpuid_t arm_cpuid;' 'void init_cpuid (void) { memset (&my_cpuid, 0, sizeof (my_cpuid)); }' > common/cpuid.c
           cat > common/crc32c.c <<'EOF'
           #include "common/crc32c.h"
           unsigned int crc32c_table[256];
