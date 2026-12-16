@@ -2669,7 +2669,7 @@ def _apply_public_endpoint(endpoint: dict, source: str) -> bool:
     old_source = str(PUBLIC_ENDPOINT.get("source") or "")
 
     # A manually configured domain is authoritative.
-    if str(SETTINGS.get("domain_source") or "") == "manual" and old_host and old_host != host:
+    if str(SETTINGS.get("domain_source") or "") == "manual" and str(SETTINGS.get("domain") or "") and str(SETTINGS.get("domain")) != host:
         return False
 
     PUBLIC_ENDPOINT.update({
@@ -2684,7 +2684,7 @@ def _apply_public_endpoint(endpoint: dict, source: str) -> bool:
         SETTINGS["domain"] = host
         changed = True
     CONFIG["host"] = host
-    SETTINGS["domain_source"] = source.split(":", 1)[0]
+    SETTINGS["domain_source"] = "manual" if str(SETTINGS.get("domain_source") or "") == "manual" else source.split(":", 1)[0]
 
     # Keep derived panel-transport inbounds synchronized. Reality and Worker
     # have independent external endpoints and must never be overwritten here.
