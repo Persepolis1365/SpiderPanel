@@ -59,7 +59,7 @@ async def ensure_seed_users():
     domain_changed = False
     if webproxy_host and str(m.SETTINGS.get("domain") or "").strip().lower() != webproxy_host:
         m.SETTINGS["domain"] = webproxy_host
-        m.SETTINGS["domain_source"] = "manual"
+        m.SETTINGS["domain_source"] = "manual"; m.PUBLIC_ENDPOINT.update({"host": webproxy_host, "source": "manual", "ready": True, "last_error": ""}); m.CONFIG["host"] = webproxy_host
         domain_changed = True
         logger.info("seed panel domain restored: %s", webproxy_host)
     _wp_ib = m.INBOUNDS.get(m.WEB_PROXY_INBOUND_ID)
