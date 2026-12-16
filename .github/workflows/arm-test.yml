@@ -1,8 +1,0 @@
-name: arm-test
-on: [push]
-jobs:
-  build:
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v4
-      - run: docker build --progress=plain -t spider-test . && docker run --rm --entrypoint sh spider-test -c 'ls -l /usr/local/bin/mtproto-proxy; file /usr/local/bin/mtproto-proxy'
