@@ -22,7 +22,7 @@ jobs:
         run: |
           gh release upload mtproxy-arm64 ./mtproto-proxy --clobber || gh release create mtproxy-arm64 ./mtproto-proxy --title "mtproto-proxy ARM64" --notes "ARM64 mtproto-proxy binary for SpiderPanel sponsor engine"
   build-x64:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Install build dependencies
