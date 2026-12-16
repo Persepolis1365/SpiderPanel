@@ -5692,6 +5692,16 @@ def _twp_bridge_response(request: Request) -> Response | None:
         return None
     user_id = _web_proxy_resolve_capability(candidate, host)
     if not user_id:
+        # Fallback: the capability is bound to the host in the user's link,
+        # which may differ from the canonical domain after a state wipe
+        # resets it. The HMAC itself proves knowledge of the secret, so
+        # also accept the host the client actually connected to.
+        _req_host = (request.headers.get("host") or "").split(":")[0].strip().lower()
+        if _req_host and _req_host != host:
+            user_id = _web_proxy_resolve_capability(candidate, _req_host)
+            if user_id:
+                host = _req_host
+    if not user_id:
         return None
     bootstrap = _twp.create_bootstrap_token(key, user_id, host)
     html = _twp.render_bridge_page(host, bootstrap)
